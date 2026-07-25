@@ -19,8 +19,10 @@
 # stdlib
 import datetime
 import os
+import sys
 import threading
 import time
+import traceback
 
 # pip
 import matplotlib as mpl
@@ -121,17 +123,30 @@ class Ui(QtWidgets.QMainWindow):
         self.b_previous.setEnabled(True)
 
         while self.running:
-            with self.aemet_shared.forecast_lock:
-                # if the forecast has been updated, update the labels.
-                if self.aemet_forecast.update_daily_forecasts(
-                        self.aemet_shared.forecast['daily']):
-                    self.signals.update_forecast_days_ui.emit(self.aemet_forecast.today)
-                    self.signals.update_forecast_days_ui.emit(self.aemet_forecast.days)
-                if self.aemet_forecast.update_hourly_forecasts(
-                        self.aemet_shared.forecast['hourly']):
-                    index = self.aemet_forecast.hours_moving_index
-                    self.signals.update_forecast_hours_ui.emit(
-                        self.aemet_forecast.hours[index:index+12])
+            try:
+                with self.aemet_shared.forecast_lock:
+                    # AEMET may answer for only one of the two forecasts,
+                    # so each is updated on its own; whichever arrived is
+                    # shown rather than holding both back.
+                    daily = self.aemet_shared.forecast.get('daily')
+                    hourly = self.aemet_shared.forecast.get('hourly')
+
+                    # if the forecast has been updated, update the labels.
+                    if daily is not None and self.aemet_forecast.update_daily_forecasts(daily):
+                        self.signals.update_forecast_days_ui.emit(self.aemet_forecast.today)
+                        self.signals.update_forecast_days_ui.emit(self.aemet_forecast.days)
+                    if hourly is not None and self.aemet_forecast.update_hourly_forecasts(hourly):
+                        index = self.aemet_forecast.hours_moving_index
+                        self.signals.update_forecast_hours_ui.emit(
+                            self.aemet_forecast.hours[index:index+12])
+                    self.aemet_shared.forecast_ready.clear()
+            except Exception:
+                # This thread must not die, or the forecast tab stops
+                # updating until the app is restarted.
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                # Cleared here too, otherwise the wait() below returns
+                # immediately and the loop spins.
                 self.aemet_shared.forecast_ready.clear()
             self.aemet_shared.forecast_ready.wait()
 
