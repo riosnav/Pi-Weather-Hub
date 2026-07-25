@@ -32,6 +32,8 @@ MUNICIPIO_ID = "29067"
 RADAR_ID = "ml"
 MAX_RADAR_FILES = 12
 UPDATE_PERIOD = 10*60
+REQUEST_TIMEOUT = 30
+LOG_REPEAT_PERIOD = 60*60
 
 
 class AemetUpdater():
@@ -81,6 +83,10 @@ class AemetUpdater():
         self.forecast_lock = aemet_shared.forecast_lock
         self.radar_ready = aemet_shared.radar_ready
         self.radar_lock = aemet_shared.radar_lock
+
+        self._last_message = None
+        self._last_message_time = 0
+        self._suppressed_messages = 0
 
     def run(self):
         """Fetch and update data periodically."""
@@ -145,22 +151,49 @@ class AemetUpdater():
             'cache-control': "no-cache"
         }
         try:
-            response = requests.get(url, headers=headers, params=querystring)
-            if response.status_code == 200:
-                response_dict = response.json()
-                data = requests.get(response_dict['datos'], headers=headers, params=querystring)
-                if data.status_code == 200:
-                    output = data
-                else:
-                    output = None
-            else:
-                output = None
-        except (requests.exceptions.ConnectionError, KeyError, requests.exceptions.ChunkedEncodingError) as e:
-            print(datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S - "), end='', flush=True)
-            print(e, file=sys.stderr, flush=True)
-            output = None
-        finally:
-            return output
+            response = requests.get(url, headers=headers, params=querystring,
+                                    timeout=REQUEST_TIMEOUT)
+            if response.status_code != 200:
+                self._log(f"{url} answered HTTP {response.status_code}")
+                return None
+
+            response_dict = response.json()
+            if 'datos' not in response_dict:
+                # AEMET answers 200 with an error body when it is rate
+                # limiting or the product is momentarily unavailable.
+                self._log(f"{url} answered without a 'datos' field: "
+                          f"{response_dict.get('descripcion', response_dict)}")
+                return None
+
+            data = requests.get(response_dict['datos'], headers=headers,
+                                params=querystring, timeout=REQUEST_TIMEOUT)
+            if data.status_code != 200:
+                self._log(f"{response_dict['datos']} answered HTTP {data.status_code}")
+                return None
+
+            return data
+        except (requests.exceptions.RequestException, ValueError) as e:
+            # ValueError also covers a response body that is not JSON.
+            self._log(f"request to {url} failed: {e!r}")
+            return None
+
+    def _log(self, message):
+        # AEMET's API fails in bursts, so identical consecutive messages
+        # are collapsed to keep the log readable.
+        now = time.time()
+        if message == self._last_message and now < self._last_message_time + LOG_REPEAT_PERIOD:
+            self._suppressed_messages += 1
+            return
+
+        timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+        if self._suppressed_messages:
+            print(f"{timestamp} - aemet_updater: previous message repeated "
+                  f"{self._suppressed_messages} more time(s)", file=sys.stderr, flush=True)
+            self._suppressed_messages = 0
+
+        self._last_message = message
+        self._last_message_time = now
+        print(f"{timestamp} - aemet_updater: {message}", file=sys.stderr, flush=True)
 
     def _file_timestamp(self):
         # Calculate radar timestamp. Using regional radar as reference (20 minutes delay).
