@@ -19,8 +19,10 @@
 # stdlib
 import csv
 import datetime
+import os
 import time
 import sys
+import traceback
 
 # pip
 import board
@@ -84,42 +86,79 @@ class SensorUpdater():
         """Fetch and update data periodically."""
         last_plot_update = -1000
         while True:
-            if time.time() > last_plot_update + PLOT_UPDATE_PERIOD:
-                last_plot_update = time.time()
-                previous_sensor_data = self._read_csv(CSV_PATH)
-                current_reading = self._read_sensor(previous_sensor_data)
-                sensor_data = self._combine_and_filter_data(current_reading, previous_sensor_data)
-                self._save_data_to_csv(CSV_PATH, sensor_data)
+            try:
+                if time.time() > last_plot_update + PLOT_UPDATE_PERIOD:
+                    last_plot_update = time.time()
+                    previous_sensor_data = self._read_csv(CSV_PATH)
+                    current_reading = self._read_sensor(previous_sensor_data)
+                    sensor_data = self._combine_and_filter_data(
+                        current_reading, previous_sensor_data)
+                    self._save_data_to_csv(CSV_PATH, sensor_data)
 
-                np_sensor_data = np.array(sensor_data).T
-                with self.sensor_lock:
-                    self.sensor_variables['Timestamp'] = np_sensor_data[0, :].tolist()
-                    self.sensor_variables['Temperature'] = np_sensor_data[1,
-                                                                          :].astype(float).tolist()
-                    self.sensor_variables['Humidity'] = np_sensor_data[2, :].astype(float).tolist()
-                    self._process_stadistics()
-                    self.sensor_ready.set()
-            else:
-                sensor_reading = self._read_sensor(previous_sensor_data)
-                with self.sensor_lock:
-                    self.sensor_stadistics['Current temperature'] = sensor_reading[1]
-                    self.sensor_stadistics['Current humidity'] = sensor_reading[2]
-                    self.fast_sensor_ready.set()
+                    np_sensor_data = np.array(sensor_data).T
+                    with self.sensor_lock:
+                        self.sensor_variables['Timestamp'] = np_sensor_data[0, :].tolist()
+                        self.sensor_variables['Temperature'] = np_sensor_data[
+                            1, :].astype(float).tolist()
+                        self.sensor_variables['Humidity'] = np_sensor_data[
+                            2, :].astype(float).tolist()
+                        self._process_stadistics()
+                        self.sensor_ready.set()
+                else:
+                    sensor_reading = self._read_sensor(previous_sensor_data)
+                    with self.sensor_lock:
+                        self.sensor_stadistics['Current temperature'] = sensor_reading[1]
+                        self.sensor_stadistics['Current humidity'] = sensor_reading[2]
+                        self.fast_sensor_ready.set()
+            except Exception:
+                # A worker that dies here stays dead until the Pi is
+                # rebooted, so no failure may escape this loop.
+                self._log("unhandled error in update cycle")
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
             time.sleep(FAST_UPDATE_PERIOD)
 
     def _read_csv(self, path):
         try:
             with open(path, newline="") as f:
                 reader = csv.reader(f)
-                sensor_data = list(reader)
+                rows = list(reader)
         except FileNotFoundError:
-            sensor_data = list()
+            return list()
+
+        # Drop malformed rows, otherwise a CSV truncated by a power cut
+        # would raise on every later cycle and never recover.
+        sensor_data = list()
+        for row in rows:
+            if len(row) != 3:
+                continue
+            try:
+                np.datetime64(row[0])
+                float(row[1])
+                float(row[2])
+            except ValueError:
+                continue
+            sensor_data.append(row)
+
+        discarded = len(rows) - len(sensor_data)
+        if discarded:
+            self._log(f"discarded {discarded} malformed row(s) from {path}")
         return sensor_data
 
     def _save_data_to_csv(self, path, data):
-        with open(path, 'w+', newline="") as f:
+        # Write to a temporary file and rename, so an interrupted write
+        # cannot leave a half-written CSV behind.
+        temp_path = path + ".tmp"
+        with open(temp_path, 'w', newline="") as f:
             writer = csv.writer(f)
             writer.writerows(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, path)
+
+    def _log(self, message):
+        timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+        print(f"{timestamp} - sensor_updater: {message}", file=sys.stderr, flush=True)
 
     def _read_sensor(self, previous_sensor_data):
         try:
