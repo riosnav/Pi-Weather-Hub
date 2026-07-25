@@ -137,15 +137,15 @@ class SensorUpdater():
             return [current_time, np.float64(previous_sensor_data[0][1]), np.float64(previous_sensor_data[0][2])]
 
     def _combine_and_filter_data(self, current_reading, previous_sensor_data):
-        # Add the new reading at the top of the previous list. All
-        # values older than 7 days are deleted.
-        temp_sensor_data = previous_sensor_data
-        temp_sensor_data.insert(0, current_reading)
+        # Add the new reading at the top of a new list, leaving the
+        # caller's list untouched. All values older than 7 days are
+        # deleted.
+        sensor_data = [current_reading, *previous_sensor_data]
 
-        dates = np.array([entry[0] for entry in temp_sensor_data], dtype='datetime64')
+        dates = np.array([entry[0] for entry in sensor_data], dtype='datetime64')
         last_7days = dates[dates > dates[0] - np.timedelta64(7, 'D')]
 
-        return temp_sensor_data[0:len(last_7days)]
+        return sensor_data[0:len(last_7days)]
 
     def _process_stadistics(self):
         # Generate useful data from the values.
