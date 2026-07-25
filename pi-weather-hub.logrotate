@@ -1,0 +1,19 @@
+# Log rotation for Pi Weather Hub.
+# Install with:
+#   sudo cp pi-weather-hub.logrotate /etc/logrotate.d/pi-weather-hub
+# Check with:
+#   sudo logrotate --debug /etc/logrotate.d/pi-weather-hub
+
+/home/pi/Pi-Weather-Hub/console_output.log {
+    weekly
+    rotate 4
+    maxsize 1M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    # systemd holds the file open (StandardOutput=append:), so the file
+    # must be truncated in place rather than renamed.
+    copytruncate
+    su pi pi
+}
