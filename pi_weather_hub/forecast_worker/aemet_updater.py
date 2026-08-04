@@ -91,13 +91,15 @@ class AemetUpdater():
     def run(self):
         """Fetch and update data periodically."""
         self._add_requests_cipherset()
-        self._update_forecast()
-        self._update_radar_files()
-        self.radar_ready.set()
 
+        first_pass = True
         while True:
             self._update_forecast()
             self._update_radar_files()
+            if first_pass:
+                # Wake the GUI even when no new radar file was saved.
+                self.radar_ready.set()
+                first_pass = False
             time.sleep(UPDATE_PERIOD)
 
     def _add_requests_cipherset(self):
