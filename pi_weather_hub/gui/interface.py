@@ -34,6 +34,12 @@ from gui.gui_modules._aemet_forecast_manager import _AemetForecastManager
 from gui.gui_modules import _mplwidget
 from gui.gui_resources import interface_rc
 
+# MODULE_VARIABLES
+# Shown instead of the last fetched national radar image once that image
+# is older than this; AEMET's national composite is frequently absent.
+NATIONAL_RADAR_PLACEHOLDER = ":/radar/images/placeholder_es.gif"
+NATIONAL_RADAR_MAX_AGE = 2*60*60
+
 
 class _WorkerSignals(QtCore.QObject):
     activate_clock_signal = QtCore.pyqtSignal()
@@ -172,6 +178,8 @@ class Ui(QtWidgets.QMainWindow):
                 radar_timestamps = [i.rsplit(' ', 1)[1].rsplit('.', 1)[0].replace("-", ":")
                                     for i in files_regional]
 
+                national_stale = self._national_radar_is_stale(files_national)
+
                 # animate radar images in sequence, if necesassary.
                 while((self.running)
                         and (self.radar_state == "animated")
@@ -179,7 +187,8 @@ class Ui(QtWidgets.QMainWindow):
                         and (iterations < 5)):
                     self.signals.update_radar_ui.emit(
                         (files_regional[index],
-                         files_national[index],
+                         NATIONAL_RADAR_PLACEHOLDER if national_stale
+                         else files_national[index % len(files_national)],
                          radar_timestamps[index]))
 
                     index = index + 1
@@ -199,10 +208,24 @@ class Ui(QtWidgets.QMainWindow):
 
                 self.signals.update_radar_ui.emit(
                     (files_regional[-1],
-                     files_national[-1],
+                     NATIONAL_RADAR_PLACEHOLDER if national_stale else files_national[-1],
                      radar_timestamps[-1]))
                 self.aemet_shared.radar_ready.clear()
             self.aemet_shared.radar_ready.wait()
+
+    def _national_radar_is_stale(self, files_national):
+        # AEMET has been answering "peticion sin datos" for the national
+        # composite since June 2026. Showing the newest file we happened
+        # to fetch would present months-old weather as if it were current.
+        if not files_national:
+            return True
+        try:
+            newest = datetime.datetime.strptime(
+                os.path.basename(files_national[-1]).rsplit('.', 1)[0], "%Y-%m-%d %H-%M")
+        except ValueError:
+            return True
+        age = (datetime.datetime.now() - newest).total_seconds()
+        return age > NATIONAL_RADAR_MAX_AGE
 
     def plots_update_handler(self):
         self.sheet_shared.sheet_ready.wait()
