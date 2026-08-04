@@ -32,6 +32,9 @@ MUNICIPIO_ID = "29067"
 RADAR_ID = "ml"
 MAX_RADAR_FILES = 12
 UPDATE_PERIOD = 10*60
+# AEMET documents the national radar composite as updating every 30
+# minutes and the regional one every 10, so they are polled separately.
+NATIONAL_RADAR_PERIOD = 30*60
 REQUEST_TIMEOUT = 30
 LOG_REPEAT_PERIOD = 60*60
 
@@ -87,6 +90,7 @@ class AemetUpdater():
         self._last_message = None
         self._last_message_time = 0
         self._suppressed_messages = 0
+        self._last_national_update = None
 
     def run(self):
         """Fetch and update data periodically."""
@@ -137,11 +141,20 @@ class AemetUpdater():
                 "https://opendata.aemet.es/opendata/api/red/radar/regional/" + RADAR_ID,
                 "./shared_resources/_regional_radar", self._file_timestamp(),
                 MAX_RADAR_FILES, False)
-            if file_saved:
+
+            # The national composite is on its own 30 minute schedule
+            # rather than riding on the regional one, which polled it
+            # three times more often than AEMET publishes it.
+            now = time.time()
+            if (self._last_national_update is None
+                    or now >= self._last_national_update + NATIONAL_RADAR_PERIOD):
+                self._last_national_update = now
                 _ = self._radar_files_manager(
                     "https://opendata.aemet.es/opendata/api/red/radar/nacional",
                     "./shared_resources/_national_radar", self._file_timestamp(),
                     MAX_RADAR_FILES, True)
+
+            if file_saved:
                 self.radar_ready.set()
 
     def _aemet_request(self, url):
