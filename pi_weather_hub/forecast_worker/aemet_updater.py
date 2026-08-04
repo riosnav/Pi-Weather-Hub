@@ -87,9 +87,7 @@ class AemetUpdater():
         self.radar_ready = aemet_shared.radar_ready
         self.radar_lock = aemet_shared.radar_lock
 
-        self._last_message = None
-        self._last_message_time = 0
-        self._suppressed_messages = 0
+        self._log_state = dict()
         self._last_national_update = None
 
     def run(self):
@@ -169,45 +167,59 @@ class AemetUpdater():
             response = requests.get(url, headers=headers, params=querystring,
                                     timeout=REQUEST_TIMEOUT)
             if response.status_code != 200:
-                self._log(f"{url} answered HTTP {response.status_code}")
+                self._log(url, f"{url} answered HTTP {response.status_code}")
                 return None
 
             response_dict = response.json()
             if 'datos' not in response_dict:
                 # AEMET answers 200 with an error body when it is rate
-                # limiting or the product is momentarily unavailable.
-                self._log(f"{url} answered without a 'datos' field: "
-                          f"{response_dict.get('descripcion', response_dict)}")
+                # limiting or the product has no data available.
+                self._log(url, f"{url} answered without a 'datos' field: "
+                               f"{response_dict.get('descripcion', response_dict)}")
                 return None
 
             data = requests.get(response_dict['datos'], headers=headers,
                                 params=querystring, timeout=REQUEST_TIMEOUT)
             if data.status_code != 200:
-                self._log(f"{response_dict['datos']} answered HTTP {data.status_code}")
+                self._log(url, f"{response_dict['datos']} answered "
+                               f"HTTP {data.status_code}")
                 return None
 
+            self._note_success(url)
             return data
         except (requests.exceptions.RequestException, ValueError) as e:
             # ValueError also covers a response body that is not JSON.
-            self._log(f"request to {url} failed: {e!r}")
+            self._log(url, f"request to {url} failed: {e!r}")
             return None
 
-    def _log(self, message):
-        # AEMET's API fails in bursts, so identical consecutive messages
-        # are collapsed to keep the log readable.
+    def _log(self, key, message):
+        # Each endpoint fails for hours at a time and they interleave, so
+        # state is tracked per endpoint: report a change immediately, then
+        # at most once per LOG_REPEAT_PERIOD while it stays the same.
         now = time.time()
-        if message == self._last_message and now < self._last_message_time + LOG_REPEAT_PERIOD:
-            self._suppressed_messages += 1
+        state = self._log_state.get(key)
+        if (state is not None and state['message'] == message
+                and now < state['time'] + LOG_REPEAT_PERIOD):
+            state['suppressed'] += 1
             return
 
-        timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-        if self._suppressed_messages:
-            print(f"{timestamp} - aemet_updater: previous message repeated "
-                  f"{self._suppressed_messages} more time(s)", file=sys.stderr, flush=True)
-            self._suppressed_messages = 0
+        suppressed = state['suppressed'] if state is not None else 0
+        self._log_state[key] = {'message': message, 'time': now, 'suppressed': 0}
 
-        self._last_message = message
-        self._last_message_time = now
+        if suppressed:
+            self._print(f"{message} (repeated {suppressed} more time(s) since last reported)")
+        else:
+            self._print(message)
+
+    def _note_success(self, key):
+        # Closing the loop matters as much as opening it: without this an
+        # endpoint that recovers just goes quiet, which is ambiguous.
+        state = self._log_state.pop(key, None)
+        if state is not None:
+            self._print(f"{key} recovered after {state['suppressed'] + 1} failed request(s)")
+
+    def _print(self, message):
+        timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
         print(f"{timestamp} - aemet_updater: {message}", file=sys.stderr, flush=True)
 
     def _file_timestamp(self):
