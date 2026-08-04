@@ -168,48 +168,56 @@ class Ui(QtWidgets.QMainWindow):
         while self.running:
             index = 0
             iterations = 0
-            with self.aemet_shared.radar_lock:
-                files_national = sorted([("./shared_resources/_national_radar" + "/" + i)
-                                         for i in os.listdir(
-                                         "./shared_resources/_national_radar")])
-                files_regional = sorted([("./shared_resources/_regional_radar" + "/" + i)
-                                         for i in os.listdir(
-                                         "./shared_resources/_regional_radar")])
-                radar_timestamps = [i.rsplit(' ', 1)[1].rsplit('.', 1)[0].replace("-", ":")
-                                    for i in files_regional]
+            try:
+                with self.aemet_shared.radar_lock:
+                    files_national = sorted([("./shared_resources/_national_radar" + "/" + i)
+                                             for i in os.listdir(
+                                             "./shared_resources/_national_radar")])
+                    files_regional = sorted([("./shared_resources/_regional_radar" + "/" + i)
+                                             for i in os.listdir(
+                                             "./shared_resources/_regional_radar")])
+                    radar_timestamps = [i.rsplit(' ', 1)[1].rsplit('.', 1)[0].replace("-", ":")
+                                        for i in files_regional]
 
-                national_stale = self._national_radar_is_stale(files_national)
+                    if not files_regional:
+                        raise RuntimeError("no regional radar images available yet")
 
-                # animate radar images in sequence, if necesassary.
-                while((self.running)
-                        and (self.radar_state == "animated")
-                        and (self.tabWidget.currentIndex() == 1)
-                        and (iterations < 5)):
+                    national_stale = self._national_radar_is_stale(files_national)
+
+                    # animate radar images in sequence, if necesassary.
+                    while((self.running)
+                            and (self.radar_state == "animated")
+                            and (self.tabWidget.currentIndex() == 1)
+                            and (iterations < 5)):
+                        self.signals.update_radar_ui.emit(
+                            (files_regional[index],
+                             NATIONAL_RADAR_PLACEHOLDER if national_stale
+                             else files_national[index % len(files_national)],
+                             radar_timestamps[index]))
+
+                        index = index + 1
+                        if index >= len(files_regional):
+                            iterations = iterations + 1
+                            index = 0
+
+                        loop = QtCore.QEventLoop()
+                        QtCore.QTimer.singleShot(500, loop.quit)
+                        loop.exec_()
+
+                    if ((iterations >= 5) or (self.tabWidget.currentIndex() != 1)) \
+                            and (self.radar_state == "animated"):
+                        self.b_current.toggle()
+                        self.b_animation.toggle()
+                        self.radar_state = "current"
+
                     self.signals.update_radar_ui.emit(
-                        (files_regional[index],
-                         NATIONAL_RADAR_PLACEHOLDER if national_stale
-                         else files_national[index % len(files_national)],
-                         radar_timestamps[index]))
-
-                    index = index + 1
-                    if index >= len(files_regional):
-                        iterations = iterations + 1
-                        index = 0
-
-                    loop = QtCore.QEventLoop()
-                    QtCore.QTimer.singleShot(500, loop.quit)
-                    loop.exec_()
-
-                if ((iterations >= 5) or (self.tabWidget.currentIndex() != 1)) \
-                        and (self.radar_state == "animated"):
-                    self.b_current.toggle()
-                    self.b_animation.toggle()
-                    self.radar_state = "current"
-
-                self.signals.update_radar_ui.emit(
-                    (files_regional[-1],
-                     NATIONAL_RADAR_PLACEHOLDER if national_stale else files_national[-1],
-                     radar_timestamps[-1]))
+                        (files_regional[-1],
+                         NATIONAL_RADAR_PLACEHOLDER if national_stale else files_national[-1],
+                         radar_timestamps[-1]))
+                    self.aemet_shared.radar_ready.clear()
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
                 self.aemet_shared.radar_ready.clear()
             self.aemet_shared.radar_ready.wait()
 
@@ -233,41 +241,51 @@ class Ui(QtWidgets.QMainWindow):
         self.sheet_shared.sheet_ready.clear()
 
         while self.running:
-            with self.sheet_shared.sheet_lock:
-                with self.sensor_shared.sensor_lock:
-                    self._update_measurements_labels("all")
+            try:
+                with self.sheet_shared.sheet_lock:
+                    with self.sensor_shared.sensor_lock:
+                        self._update_measurements_labels("all")
 
-                    self.temperature_graph = _plots_configuration.setup_temperature_plot(
-                        self.temperature_graph,
-                        self.sheet_shared.sheet_variables['Timestamp'],
-                        self.sheet_shared.sheet_variables['Temperature'],
-                        self.sensor_shared.sensor_variables['Timestamp'],
-                        self.sensor_shared.sensor_variables['Temperature'])
-                    self.temperature_graph.canvas.draw()
+                        self.temperature_graph = _plots_configuration.setup_temperature_plot(
+                            self.temperature_graph,
+                            self.sheet_shared.sheet_variables['Timestamp'],
+                            self.sheet_shared.sheet_variables['Temperature'],
+                            self.sensor_shared.sensor_variables['Timestamp'],
+                            self.sensor_shared.sensor_variables['Temperature'])
+                        self.temperature_graph.canvas.draw()
 
-                    self.humidity_graph = _plots_configuration.setup_humidity_plot(
-                        self.humidity_graph,
-                        self.sheet_shared.sheet_variables['Timestamp'],
-                        self.sheet_shared.sheet_variables['Humidity'],
-                        self.sensor_shared.sensor_variables['Timestamp'],
-                        self.sensor_shared.sensor_variables['Humidity'])
-                    self.humidity_graph.canvas.draw()
+                        self.humidity_graph = _plots_configuration.setup_humidity_plot(
+                            self.humidity_graph,
+                            self.sheet_shared.sheet_variables['Timestamp'],
+                            self.sheet_shared.sheet_variables['Humidity'],
+                            self.sensor_shared.sensor_variables['Timestamp'],
+                            self.sensor_shared.sensor_variables['Humidity'])
+                        self.humidity_graph.canvas.draw()
 
-                    self.pressure_graph = _plots_configuration.setup_pressure_plot(
-                        self.pressure_graph,
-                        self.sheet_shared.sheet_variables['Timestamp'],
-                        self.sheet_shared.sheet_variables['Pressure'])
-                    self.pressure_graph.canvas.draw()
+                        self.pressure_graph = _plots_configuration.setup_pressure_plot(
+                            self.pressure_graph,
+                            self.sheet_shared.sheet_variables['Timestamp'],
+                            self.sheet_shared.sheet_variables['Pressure'])
+                        self.pressure_graph.canvas.draw()
 
-                    self.sheet_shared.sheet_ready.clear()
+                        self.sheet_shared.sheet_ready.clear()
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                self.sheet_shared.sheet_ready.clear()
             self.sheet_shared.sheet_ready.wait()
 
     def fast_sensor_label_updater(self):
         self.sensor_shared.fast_sensor_ready.wait()
         self.sensor_shared.fast_sensor_ready.clear()
         while self.running:
-            with self.sensor_shared.sensor_lock:
-                self._update_measurements_labels("fast")
+            try:
+                with self.sensor_shared.sensor_lock:
+                    self._update_measurements_labels("fast")
+                    self.sensor_shared.fast_sensor_ready.clear()
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
                 self.sensor_shared.fast_sensor_ready.clear()
             self.sensor_shared.fast_sensor_ready.wait()
 
