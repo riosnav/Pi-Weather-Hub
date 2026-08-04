@@ -356,35 +356,31 @@ class _AemetForecastManager():
         return index
 
     def _update_current_day_index(self, raw_forecast):
-        # Find the appropriate index for today's data.
-        index = 0
+        # Find the appropriate index for today's data. The search is
+        # bounded: an unbounded one walks off the end of the list and
+        # raises IndexError whenever no entry matches.
+        days = raw_forecast['prediccion']['dia']
         current_day = datetime.datetime.now().day
-        found = False
-        while not found:
-            if datetime.datetime.fromisoformat(raw_forecast['prediccion']['dia'][index]['fecha']
-                                               ).day == current_day:
-                found = True
-            else:
-                index = index + 1
-        if self._current_day_index != index:
-            self._current_day_index = index
+        for index in range(len(days)):
+            if datetime.datetime.fromisoformat(days[index]['fecha']).day == current_day:
+                if self._current_day_index != index:
+                    self._current_day_index = index
+                return
+        # No entry for today: keep the previous index rather than raise.
 
     def _update_current_hour_index(self):
-        # Find the appropriate index for the current hour's data.
-        index = 0
+        # Find the appropriate index for the current hour's data. Bounded
+        # for the same reason as above; self.hours is empty whenever
+        # AEMET did not return an hourly forecast.
         current_hour = datetime.datetime.now().hour
-        found = False
-        while not found:
+        for index in range(len(self.hours)):
             if int(self.hours[index][2][1]) == current_hour:
-                found = True
-            else:
-                index = index + 1
-        if self._current_hour_index == index:
-            updated = False
-        else:
-            updated = True
-            self._current_hour_index = index
-        return updated
+                if self._current_hour_index == index:
+                    return False
+                self._current_hour_index = index
+                return True
+        # No entry for the current hour: leave the index untouched.
+        return False
 
     def _get_weekday_label(self, day, mode):
         # Get the appropriate label and format it according to the place
