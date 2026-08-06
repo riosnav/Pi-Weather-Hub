@@ -23,6 +23,7 @@ import time
 from socket import timeout, gaierror
 from requests.exceptions import ConnectionError
 import sys
+import traceback
 
 # pip installed
 from httplib2 import HttpLib2Error
@@ -95,20 +96,39 @@ class SheetUpdater():
     def run(self):
         """Fetch and update data periodically."""
         while True:
-            with self.sheet_lock:
-                try:
-                    values = google_sheets_api_request(SPREADSHEET_ID, RANGE_NAME)
-                    self._store_values(values)
-                    self._process_stadistics()
-                except (timeout, gaierror, HttpLib2Error, Error, GoogleAuthError) as e:
-                    print(datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S - "),
-                          end='', flush=True)
-                    print(e, file=sys.stderr, flush=True)
+            try:
+                self._update_cycle()
+            except Exception:
+                # Nothing restarts this worker: the GUI does not watch
+                # its children and the service is Restart=no. Anything
+                # escaping here freezes the Measurements tab until the
+                # app is restarted by hand.
+                self._log("unhandled error in update cycle")
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                # Let the GUI carry on with the data it already has.
                 self.sheet_ready.set()
             # Deliberately outside the lock: the trim walks glibc's free
             # lists and must not hold up the GUI while it does so.
             self._release_free_heap()
             time.sleep(UPDATE_PERIOD)
+
+    def _update_cycle(self):
+        with self.sheet_lock:
+            try:
+                values = google_sheets_api_request(SPREADSHEET_ID, RANGE_NAME)
+                self._store_values(values)
+                self._process_stadistics()
+            except (timeout, gaierror, HttpLib2Error, Error, GoogleAuthError,
+                    OSError) as e:
+                # OSError covers the ssl.SSLError family, which killed
+                # this worker outright before it was listed here.
+                self._log(f"sheet request failed: {e!r}")
+            self.sheet_ready.set()
+
+    def _log(self, message):
+        timestamp = datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+        print(f"{timestamp} - sheet_updater: {message}", file=sys.stderr, flush=True)
 
     def _release_free_heap(self):
         # Every cycle allocates and frees a few MB (HTTPS response, JSON
