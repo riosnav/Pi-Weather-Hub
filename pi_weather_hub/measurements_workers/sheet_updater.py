@@ -17,6 +17,7 @@
 """Module container for the SheetUpdater class."""
 
 # stdlib
+import ctypes
 import datetime
 import time
 from socket import timeout, gaierror
@@ -34,6 +35,15 @@ from measurements_workers.measurements_modules.google_sheets_api_request import 
 from measurements_workers._spreadsheet_id import SPREADSHEET_ID, RANGE_NAME
 
 UPDATE_PERIOD = 5*60
+
+try:
+    _malloc_trim = ctypes.CDLL("libc.so.6").malloc_trim
+    _malloc_trim.argtypes = [ctypes.c_size_t]
+    _malloc_trim.restype = ctypes.c_int
+except (OSError, AttributeError):
+    # Not glibc (musl, for instance). Nothing to release explicitly.
+    _malloc_trim = None
+
 
 class SheetUpdater():
     """
@@ -95,7 +105,25 @@ class SheetUpdater():
                           end='', flush=True)
                     print(e, file=sys.stderr, flush=True)
                 self.sheet_ready.set()
+            # Deliberately outside the lock: the trim walks glibc's free
+            # lists and must not hold up the GUI while it does so.
+            self._release_free_heap()
             time.sleep(UPDATE_PERIOD)
+
+    def _release_free_heap(self):
+        # Every cycle allocates and frees a few MB (HTTPS response, JSON
+        # decode, the rebuilt lists, the pickled copies sent through the
+        # manager). glibc only returns memory from the top of the brk
+        # heap, so those freed blocks stay on its free lists and resident
+        # memory ratchets upwards for as long as the process lives. An
+        # explicit trim hands whole free pages back to the kernel.
+        if _malloc_trim is None:
+            return
+        try:
+            _malloc_trim(0)
+        except Exception:
+            # Never let a memory optimisation take the worker down.
+            pass
 
     def _store_values(self, values):
         # Format the fetched values and store them in the shared variables.
