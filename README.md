@@ -2,7 +2,7 @@
 
 Pi Weather Hub is a Python GUI Application made to display weather data from Spain's State Meteorological Agency [AEMET](https://www.aemet.es), as well as temperature, humidity and pressure measurements from a special Google spreadsheet and a SHT31-D sensor.
 
-This app is designed for a Raspberry Pi 3 Model B+ connected to a [1024x600 touchscreen](https://www.waveshare.com/wiki/7inch_HDMI_LCD_(C)), although you can probably run *most* of it (see [Features](#Features)) on any device with similar or higher specs and Python 3.7 or later. This version has been tested on Raspberry Pi OS 64-bit 6.6.
+This app is designed for a Raspberry Pi 3 Model B+ connected to a [1024x600 touchscreen](https://www.waveshare.com/wiki/7inch_HDMI_LCD_(C)), although you can probably run *most* of it (see [Features](#Features)) on any device with similar or higher specs and Python 3.11 or later. This version has been tested on Raspberry Pi OS 64-bit (Bookworm), kernel 6.12.
 
 ### Legal notice
 This is NOT an official app from AEMET. AEMET, as owner of the reused information, does NOT participate, sponsor or support the reuse that is carried out with this app or the app itself. The forecast data displayed by this app is supossed to always be the latest available.
@@ -24,8 +24,10 @@ As the measurements functions are probably not especially useful to most people,
 First, we need to install [PyQt5](https://www.riverbankcomputing.com/software/pyqt/download5). In my experience, the easiest way to do so on a RPi is:
 
 ```bash
-sudo apt-get install python3-pyqt5
+sudo apt-get install python3-pyqt5 python3-pyqt5.qtsvg
 ```
+
+The `qtsvg` module is required because matplotlib 3.11 and later import it as part of their Qt backend. Without it the app fails to start.
 
 Newer versions of Raspberry Pi OS basically force you to use a virtual environment to install pip packages, so create and activate one as follows:
 ```bash
@@ -36,6 +38,12 @@ We need the `--system-site-packages` flag to use PyQt5 within the virtual enviro
 
 ```bash
 pip install numpy matplotlib requests
+```
+
+Alternatively, if you also want the measurements functionality described below, [`requirements.txt`](requirements.txt) installs every dependency at once, at or above the versions this release was tested with:
+
+```bash
+pip install -r requirements.txt
 ```
 
 You will need an API Key for AEMET's API. To obtain it, visit [AEMET OpenData](https://opendata.aemet.es)'s website, select *Solicitar* on *Obtención de API Key* an enter your email.
@@ -64,7 +72,7 @@ pip install Adafruit-Blinka adafruit-circuitpython-sht31d
 ## Installation
 Clone the repository with git (or click the *Download ZIP* button on this page and unpack it):
 ```bash
-git clone https://github.com/frios94/Pi-Weather-Hub.git
+git clone https://github.com/riosnav/Pi-Weather-Hub.git
 ```
 If you want a forecast only installation, edit the following line on [`main.py`](pi_weather_hub/main.py):
 ```python
