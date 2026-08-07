@@ -54,9 +54,9 @@ def setup_temperature_plot(temperature_graph, timestamps, temperatures,
     """
     temperature_graph.canvas.ax.clear()
 
-    temperature_graph.canvas.ax.plot_date(
+    temperature_graph.canvas.ax.plot(
         np.array(timestamps, dtype='datetime64'), temperatures, '-')
-    temperature_graph.canvas.ax.plot_date(
+    temperature_graph.canvas.ax.plot(
         np.array(timestamps_sensor, dtype='datetime64'), temperatures_sensor, '-')
 
     temperature_graph.canvas.ax.xaxis.set_major_locator(mpl.dates.DayLocator())
@@ -99,8 +99,8 @@ def setup_humidity_plot(humidity_graph, timestamps, humidities,
     """
     humidity_graph.canvas.ax.clear()
 
-    humidity_graph.canvas.ax.plot_date(np.array(timestamps, dtype='datetime64'), humidities, '-')
-    humidity_graph.canvas.ax.plot_date(
+    humidity_graph.canvas.ax.plot(np.array(timestamps, dtype='datetime64'), humidities, '-')
+    humidity_graph.canvas.ax.plot(
         np.array(timestamps_sensor, dtype='datetime64'), humidities_sensor, '-')
 
     humidity_graph.canvas.ax.xaxis.set_major_locator(mpl.dates.DayLocator())
@@ -142,7 +142,7 @@ def setup_pressure_plot(pressure_graph, timestamps, pressures):
     """
     pressure_graph.canvas.ax.clear()
 
-    pressure_graph.canvas.ax.plot_date(np.array(timestamps, dtype='datetime64'), pressures, '-')
+    pressure_graph.canvas.ax.plot(np.array(timestamps, dtype='datetime64'), pressures, '-')
 
     pressure_graph.canvas.ax.xaxis.set_major_locator(mpl.dates.DayLocator())
     pressure_graph.canvas.ax.xaxis.set_major_formatter(mpl.dates.DateFormatter('%d'))
