@@ -60,12 +60,17 @@ MEASUREMENT_SPACING = 0.02                          # 4x the measured 5 ms cliff
 # Recovery escalation, counted in consecutive failed update cycles
 # (one cycle is FAST_UPDATE_PERIOD seconds). Each step is first tried
 # at _AFTER cycles, then retried every _EVERY cycles.
+#
+# Neither step has ever repaired anything here, and neither was ever
+# meant to address the spacing bug above. They are kept because they
+# cover two genuine I2C failure modes that survive closing and
+# reopening the device node: a slave left holding SDA low, and a wedged
+# controller. Their log lines report that the action completed, not
+# that the sensor came back; only a later reading proves that.
 BUS_CLEAR_AFTER = 3                                 # ~30 s
 BUS_CLEAR_EVERY = 30                                # ~5 min
 DRIVER_REBIND_AFTER = 30                            # ~5 min
 DRIVER_REBIND_EVERY = 90                            # ~15 min
-REBOOT_AFTER = 90                                   # ~15 min
-ALLOW_REBOOT = False                                # opt-in last resort
 
 # An outage lasts for thousands of cycles, so failures are logged in
 # detail once and summarised from then on.
@@ -301,19 +306,18 @@ class SensorUpdater():
         # beyond that means the bus or the controller is stuck.
         failures = self._consecutive_failures
         try:
-            if ALLOW_REBOOT and failures >= REBOOT_AFTER:
-                self._log("recovery exhausted, rebooting")
-                _i2c_recovery.request_reboot()
-            elif self._is_due(failures, DRIVER_REBIND_AFTER, DRIVER_REBIND_EVERY):
+            if self._is_due(failures, DRIVER_REBIND_AFTER, DRIVER_REBIND_EVERY):
                 self._log("rebinding the I2C kernel driver")
                 self._close_bus()
-                recovered = _i2c_recovery.driver_rebind()
-                self._log(f"driver rebind {'succeeded' if recovered else 'failed'}")
+                rebound = _i2c_recovery.driver_rebind()
+                self._log(f"I2C driver {'rebound' if rebound else 'not rebound'}, "
+                          f"sensor still unread")
             elif self._is_due(failures, BUS_CLEAR_AFTER, BUS_CLEAR_EVERY):
                 self._log("clearing the I2C bus")
                 self._close_bus()
                 released = _i2c_recovery.bus_clear()
-                self._log(f"bus clear {'released SDA' if released else 'left SDA low'}")
+                self._log(f"bus clear {'released SDA' if released else 'left SDA low'}, "
+                          f"sensor still unread")
         except Exception as e:
             # Recovery is best effort; never let it kill the worker.
             self._log(f"recovery step failed: {e!r}")

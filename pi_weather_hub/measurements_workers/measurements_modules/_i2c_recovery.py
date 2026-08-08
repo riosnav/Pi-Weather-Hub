@@ -16,10 +16,15 @@
 # <https://www.gnu.org/licenses/>.
 """Helpers to revive a wedged I2C bus without rebooting the Pi.
 
-Closing and reopening /dev/i2c-1 does not reset either the BCM283x I2C
-peripheral or a slave that is stuck holding SDA low, which is why a
-persistent CRC failure used to survive everything short of a reboot.
-These two helpers cover both cases.
+Closing and reopening /dev/i2c-1 resets neither the BCM283x I2C
+peripheral nor a slave stuck holding SDA low, so these two helpers
+cover those cases.
+
+They are a failsafe, not a fix for any fault seen so far: the long
+standing "CRC mismatch" outages turned out to be the SHT31-D answering
+correctly that it had no data yet (see MEASUREMENT_SPACING in
+sensor_updater.py), with the bus and the controller both healthy
+throughout. Expect these to stay dormant.
 """
 
 # stdlib
@@ -87,7 +92,11 @@ def bus_clear():
         _pinctrl("set", str(SDA_GPIO), "ip", "pu")
         return _sda_is_released()
     finally:
-        # Always hand the pins back to the I2C peripheral.
+        # Always hand the pins back to the I2C peripheral. No pull is
+        # requested on purpose: GPIO2/3 come out of boot as "a0 --",
+        # because the board carries its own 1.8k pull-ups, so bare a0
+        # is the state these pins were borrowed in. Verified by reading
+        # pinctrl after a clean boot on which bus_clear never ran.
         _pinctrl("set", str(SCL_GPIO), I2C_ALT_FUNCTION)
         _pinctrl("set", str(SDA_GPIO), I2C_ALT_FUNCTION)
 
@@ -125,9 +134,3 @@ def driver_rebind():
             return True
         time.sleep(0.25)
     return False
-
-
-def request_reboot():
-    """Reboot the Pi. Last resort, only used if ALLOW_REBOOT is set."""
-    subprocess.run(["sudo", "-n", "systemctl", "reboot"],
-                   check=True, timeout=COMMAND_TIMEOUT)
