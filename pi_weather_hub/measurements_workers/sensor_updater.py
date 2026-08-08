@@ -44,6 +44,19 @@ RETRY_DELAY = 0.25
 TEMPERATURE_RANGE = (-40.0, 125.0)                  # SHT31-D datasheet limits
 HUMIDITY_RANGE = (0.0, 100.0)
 
+# The sensor ignores a single-shot command that arrives too soon after
+# the previous reading and answers "no data": 0x0000 with a *valid* CRC,
+# followed by 0xFF padding whose CRC does not match, which is what
+# adafruit_sht31d reports as "CRC mismatch". Nothing is corrupted; the
+# reply is simply empty. Measured on this hardware: a 2 ms gap fails
+# every time, 5 ms succeeds every time.
+#
+# In 'Single' mode the library never reuses its cache (_read() always
+# calls _data()), so reading .temperature and then .relative_humidity
+# starts two whole measurements separated only by interpreter overhead,
+# measured at 0.73-0.87 ms. The gap has to be opened up here.
+MEASUREMENT_SPACING = 0.02                          # 4x the measured 5 ms cliff
+
 # Recovery escalation, counted in consecutive failed update cycles
 # (one cycle is FAST_UPDATE_PERIOD seconds). Each step is first tried
 # at _AFTER cycles, then retried every _EVERY cycles.
@@ -245,6 +258,9 @@ class SensorUpdater():
                     self._open_bus()
 
                 temperature = self._sensor.temperature
+                # Each property access is a separate measurement, and
+                # the sensor needs a breather between the two.
+                time.sleep(MEASUREMENT_SPACING)
                 humidity = self._sensor.relative_humidity
 
                 if temperature is None or humidity is None:
