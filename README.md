@@ -69,6 +69,8 @@ Carefully follow [Adafruit's tutorial](https://learn.adafruit.com/adafruit-sht31
 pip install Adafruit-Blinka adafruit-circuitpython-sht31d
 ```
 
+The sensor talks over I2C, so make sure the bus is enabled: `sudo raspi-config` → *Interface Options* → *I2C*, or add `dtparam=i2c_arm=on` to `/boot/firmware/config.txt` and reboot. The sensor should then answer at address `0x44` on `/dev/i2c-1`.
+
 ## Installation
 Clone the repository with git (or click the *Download ZIP* button on this page and unpack it):
 ```bash
