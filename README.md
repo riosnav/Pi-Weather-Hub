@@ -119,7 +119,19 @@ python main.py
 ```
 To close it quickly tap the Forecast tab 5 times.
 
-If you want this app to run automatically at startup, first open the Systemd Service file [`pi-weather-hub.service`](pi-weather-hub.service) and modify it accordingly to your directories and username. Then, copy it to `/etc/systemd/system/` and run the following command to enable the service:
+If you want this app to run automatically at startup, first open the Systemd Service file [`pi-weather-hub.service`](pi-weather-hub.service) and modify it accordingly to your directories and username. Besides the paths, it sets three environment variables which assume a Wayland desktop session owned by the first user account:
+
+```
+Environment="WAYLAND_DISPLAY=wayland-0"
+Environment="QT_QPA_PLATFORM=wayland"
+Environment="XDG_RUNTIME_DIR=/run/user/1000"
+```
+
+`1000` is a user id, so change it if your account is not the first one (`id -u` tells you which is yours). On an X11 session, drop the two Wayland variables.
+
+The service also uses `Restart=no`, so if the app ever exits it stays down until started again. Change it to `Restart=on-failure` if you would rather it came back on its own.
+
+Then, copy it to `/etc/systemd/system/` and run the following command to enable the service:
 ```bash
 sudo systemctl enable pi-weather-hub.service
 ```
