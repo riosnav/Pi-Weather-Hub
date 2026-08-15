@@ -139,14 +139,28 @@ And start it for testing:
 ```bash
 sudo systemctl start pi-weather-hub.service
 ```
-You can check its status with:
+You can check whether the service itself started with:
 ```bash
 journalctl -u pi-weather-hub.service
+```
+That only shows systemd's own messages. Everything the app prints goes to a file instead:
+```bash
+tail -f console_output.log
 ```
 If you make any changes to the service after enabling it, run the following commands to restart it:
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl restart pi-weather-hub.service
+```
+
+### Logging
+`console_output.log` is appended to indefinitely, so the repository includes a logrotate configuration. Copy it into place once:
+```bash
+sudo cp pi-weather-hub.logrotate /etc/logrotate.d/pi-weather-hub
+```
+It keeps four weekly archives and rotates early if the file grows past 1 MB. Keep its **LF** line endings: logrotate rejects a configuration with carriage returns and then silently rotates nothing. Check it with:
+```bash
+sudo logrotate --debug /etc/logrotate.d/pi-weather-hub
 ```
 
 ## Contributing
