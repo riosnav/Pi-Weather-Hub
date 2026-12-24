@@ -36,6 +36,10 @@ UPDATE_PERIOD = 10*60
 # minutes and the regional one every 10, so they are polled separately.
 NATIONAL_RADAR_PERIOD = 30*60
 REQUEST_TIMEOUT = 30
+REQUEST_SPACING = 1.5
+MAX_REQUEST_ATTEMPTS = 2
+RETRY_DELAY = 2.0
+TRANSIENT_STATUS_CODES = (401, 429)
 LOG_REPEAT_PERIOD = 60*60
 
 
@@ -89,6 +93,7 @@ class AemetUpdater():
 
         self._log_state = dict()
         self._last_national_update = None
+        self._last_request_time = None
 
     def run(self):
         """Fetch and update data periodically."""
@@ -164,8 +169,22 @@ class AemetUpdater():
             'cache-control': "no-cache"
         }
         try:
-            response = requests.get(url, headers=headers, params=querystring,
-                                    timeout=REQUEST_TIMEOUT)
+            response = None
+            for attempt in range(1, MAX_REQUEST_ATTEMPTS + 1):
+                if self._last_request_time is not None:
+                    elapsed = time.monotonic() - self._last_request_time
+                    if elapsed < REQUEST_SPACING:
+                        time.sleep(REQUEST_SPACING - elapsed)
+                self._last_request_time = time.monotonic()
+
+                response = requests.get(url, headers=headers, params=querystring,
+                                        timeout=REQUEST_TIMEOUT)
+                if (response.status_code in TRANSIENT_STATUS_CODES
+                        and attempt < MAX_REQUEST_ATTEMPTS):
+                    time.sleep(RETRY_DELAY)
+                    continue
+                break
+
             if response.status_code != 200:
                 self._log(url, f"{url} answered HTTP {response.status_code}")
                 return None
@@ -178,11 +197,16 @@ class AemetUpdater():
                                f"{response_dict.get('descripcion', response_dict)}")
                 return None
 
+            # AEMET returns a pre-signed URL (Expires, Signature, Key-Pair-Id)
+            # in 'datos'. Passing api_key as a query parameter alters the
+            # signed query string and causes the CDN to reject it with 403.
             data = requests.get(response_dict['datos'], headers=headers,
-                                params=querystring, timeout=REQUEST_TIMEOUT)
+                                timeout=REQUEST_TIMEOUT)
             if data.status_code != 200:
-                self._log(url, f"{response_dict['datos']} answered "
-                               f"HTTP {data.status_code}")
+                # Strip the rotating signature query string so repeated
+                # failures keep the same log message and are deduplicated.
+                datos_url = response_dict['datos'].split('?', 1)[0]
+                self._log(url, f"{datos_url} answered HTTP {data.status_code}")
                 return None
 
             self._note_success(url)
