@@ -4,11 +4,11 @@
 # PyQt5 is deliberately absent: it is installed with apt rather than pip
 # (see the Prerequisites section of README.md), together with its QtSvg
 # module, which matplotlib 3.11 and later require.
-Adafruit-Blinka>=9.2.0
+Adafruit-Blinka>=10.6.0
 adafruit-circuitpython-sht31d>=2.3.31
-google-api-python-client>=2.198.0
-google-auth-httplib2>=0.4.1
-google-auth-oauthlib>=1.4.0
-matplotlib>=3.11.1
+google-api-python-client>=2.204.1
+google-auth-httplib2>=0.4.4
+google-auth-oauthlib>=1.6.0
+matplotlib>=3.11.2
 numpy>=2.4.6
 requests>=2.34.2
