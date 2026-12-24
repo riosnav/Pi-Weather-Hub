@@ -2,7 +2,7 @@
 
 Pi Weather Hub is a Python GUI Application made to display weather data from Spain's State Meteorological Agency [AEMET](https://www.aemet.es), as well as temperature, humidity and pressure measurements from a special Google spreadsheet and a SHT31-D sensor.
 
-This app is designed for a Raspberry Pi 3 Model B+ connected to a [1024x600 touchscreen](https://www.waveshare.com/wiki/7inch_HDMI_LCD_(C)), although you can probably run *most* of it (see [Features](#Features)) on any device with similar or higher specs and Python 3.11 or later. This version has been tested on Raspberry Pi OS 64-bit (Bookworm), kernel 6.12.
+This app is designed for a Raspberry Pi 3 Model B+ connected to a [1024x600 touchscreen](https://www.waveshare.com/wiki/7inch_HDMI_LCD_(C)), although you can probably run *most* of it (see [Features](#Features)) on any device with similar or higher specs and Python 3.11 or later. This version has been tested on Raspberry Pi OS 64-bit (Trixie), kernel 6.18, with Python 3.13.
 
 ### Legal notice
 This is NOT an official app from AEMET. AEMET, as owner of the reused information, does NOT participate, sponsor or support the reuse that is carried out with this app or the app itself. The forecast data displayed by this app is supossed to always be the latest available.
@@ -66,8 +66,10 @@ pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
 #### SHT31-D sensor integration
 Carefully follow [Adafruit's tutorial](https://learn.adafruit.com/adafruit-sht31-d-temperature-and-humidity-sensor-breakout/python-circuitpython#python-installation-of-sht31d-library-5-6) on how to install the sensor and the necessary libraries, that is:
 ```bash
-pip install Adafruit-Blinka adafruit-circuitpython-sht31d
+pip install Adafruit-Blinka adafruit-circuitpython-sht31d "gpiod>=2.2.2,<3"
 ```
+
+On Trixie (kernel 6.18), `Adafruit-Blinka` 10.x requires `gpiod>=2.2.2,<3` in the virtual environment because the system `python3-libgpiod` package is 2.2.0.
 
 The sensor talks over I2C, so make sure the bus is enabled: `sudo raspi-config` → *Interface Options* → *I2C*, or add `dtparam=i2c_arm=on` to `/boot/firmware/config.txt` and reboot. The sensor should then answer at address `0x44` on `/dev/i2c-1`.
 

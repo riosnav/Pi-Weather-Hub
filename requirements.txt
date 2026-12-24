@@ -1,14 +1,15 @@
-# Minimum versions, as tested on Raspberry Pi OS 64-bit (Bookworm,
-# kernel 6.12) with Python 3.11.
+# Minimum versions, as tested on Raspberry Pi OS 64-bit (Trixie,
+# kernel 6.18) with Python 3.13.
 #
 # PyQt5 is deliberately absent: it is installed with apt rather than pip
 # (see the Prerequisites section of README.md), together with its QtSvg
 # module, which matplotlib 3.11 and later require.
 Adafruit-Blinka>=10.6.0
 adafruit-circuitpython-sht31d>=2.3.31
+gpiod>=2.2.2,<3
 google-api-python-client>=2.204.1
 google-auth-httplib2>=0.4.4
 google-auth-oauthlib>=1.6.0
 matplotlib>=3.11.2
-numpy>=2.4.6
+numpy>=2.5.5
 requests>=2.34.2
