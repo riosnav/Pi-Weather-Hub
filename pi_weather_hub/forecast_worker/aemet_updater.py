@@ -97,8 +97,6 @@ class AemetUpdater():
 
     def run(self):
         """Fetch and update data periodically."""
-        self._add_requests_cipherset()
-
         first_pass = True
         while True:
             self._update_forecast()
@@ -108,17 +106,6 @@ class AemetUpdater():
                 self.radar_ready.set()
                 first_pass = False
             time.sleep(UPDATE_PERIOD)
-
-    def _add_requests_cipherset(self):
-        # Add alternive cipher set to prevent 'dh key too small' error.
-        # Source:
-        # https://www.codesd.com/item/python-requests-exceptions-sslerror-key-dh-too-small.html
-        requests.packages.urllib3.util.ssl_.DEFAULT_CIPHERS += "HIGH:!DH:!aNULL"
-        try:
-            requests.packages.urllib3.contrib.pyopenssl.DEFAULT_SSL_CIPHER_LIST += "HIGH:!DH:!aNULL"
-        except AttributeError:
-            # no pyopenssl support used / needed / available
-            pass
 
     def _update_forecast(self):
         # Fetch forecast data. If the request is successfull it will update the shared dictionary.
