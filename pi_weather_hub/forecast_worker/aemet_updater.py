@@ -22,6 +22,7 @@ import math
 import os
 import time
 import sys
+import traceback
 
 # pip
 import requests
@@ -99,30 +100,67 @@ class AemetUpdater():
         """Fetch and update data periodically."""
         first_pass = True
         while True:
-            self._update_forecast()
-            self._update_radar_files()
-            if first_pass:
-                # Wake the GUI even when no new radar file was saved.
-                self.radar_ready.set()
-                first_pass = False
+            try:
+                self._update_forecast()
+                self._update_radar_files()
+                if first_pass:
+                    # Wake the GUI even when no new radar file was saved.
+                    self.radar_ready.set()
+                    first_pass = False
+            except Exception:
+                # Nothing restarts this worker: the GUI does not watch
+                # its children and the service is Restart=no. Anything
+                # escaping here freezes forecast and radar updates until
+                # the app is restarted by hand.
+                self._print("unhandled error in update cycle")
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                if first_pass:
+                    self.radar_ready.set()
+                    first_pass = False
             time.sleep(UPDATE_PERIOD)
 
     def _update_forecast(self):
-        # Fetch forecast data. If the request is successfull it will update the shared dictionary.
-        with self.forecast_lock:
-            temp_daily = self._aemet_request(
-                "https://opendata.aemet.es/opendata/api/prediccion/especifica/municipio/diaria/"
-                + MUNICIPIO_ID)
-            temp_hourly = self._aemet_request(
-                "https://opendata.aemet.es/opendata/api/prediccion/especifica/municipio/horaria/"
-                + MUNICIPIO_ID)
+        # Fetch and validate forecast data outside the lock so slow
+        # network calls do not block GUI lock holders (e.g. update_clock).
+        daily_url = (
+            "https://opendata.aemet.es/opendata/api/prediccion/especifica/municipio/diaria/"
+            + MUNICIPIO_ID)
+        hourly_url = (
+            "https://opendata.aemet.es/opendata/api/prediccion/especifica/municipio/horaria/"
+            + MUNICIPIO_ID)
 
-            if (temp_daily is not None):
-                self.forecast['daily'] = temp_daily.json()[0]
-            if (temp_hourly is not None):
-                self.forecast['hourly'] = temp_hourly.json()[0]
-            if (temp_daily is not None) or (temp_hourly is not None):
+        daily_payload = self._parse_forecast_response(
+            self._aemet_request(daily_url), daily_url)
+        hourly_payload = self._parse_forecast_response(
+            self._aemet_request(hourly_url), hourly_url)
+
+        if (daily_payload is not None) or (hourly_payload is not None):
+            with self.forecast_lock:
+                if daily_payload is not None:
+                    self.forecast['daily'] = daily_payload
+                if hourly_payload is not None:
+                    self.forecast['hourly'] = hourly_payload
                 self.forecast_ready.set()
+
+    def _parse_forecast_response(self, response, url):
+        if response is None:
+            return None
+        try:
+            payload = response.json()
+        except ValueError as e:
+            self._log(url, f"{url} data URL returned invalid JSON: {e!r}")
+            return None
+
+        if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+            return payload[0]
+
+        # AEMET's second-stage URL occasionally answers HTTP 200 with a
+        # JSON error dict (e.g. {"estado": ..., "descripcion": ...})
+        # instead of the forecast list, which raised KeyError: 0.
+        detail = payload.get('descripcion', payload) if isinstance(payload, dict) else type(payload).__name__
+        self._log(url, f"{url} data URL returned unexpected payload: {detail}")
+        return None
 
     def _update_radar_files(self):
         # Manage radar data updates.
@@ -247,6 +285,10 @@ class AemetUpdater():
         file_saved = False
 
         if data is not None:
+            if not data.content.startswith((b'GIF87a', b'GIF89a')):
+                self._log(url, f"{url} data URL did not return a GIF image")
+                return False
+
             files = sorted([(resource_path + "/" + i) for i in os.listdir(resource_path)])
 
             if len(files) == 0:
