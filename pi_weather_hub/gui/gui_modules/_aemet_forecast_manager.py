@@ -109,42 +109,39 @@ class _AemetForecastManager():
         if (timestamp > self._daily_last_updated) or (new_period_index != self._current_period_index):
             self._current_period_index = new_period_index
             self._update_current_day_index(raw_forecast)
+            days = raw_forecast['prediccion']['dia']
+            if not days:
+                return False
+            if self._current_day_index >= len(days):
+                self._current_day_index = len(days) - 1
+            today_entry = days[self._current_day_index]
+
             # [icon, day label, min. temp., max. temp., wind direction, wind speed,
             #   chance of precipitation, current weather, min. thermal sensation,
             #   max. thermal sensation, uvMax, min. relative humidity, max. relative humidity]
             try:
-                uvMAX = raw_forecast['prediccion']['dia'][self._current_day_index]['uvMax']
+                uvMAX = today_entry['uvMax']
             except KeyError:
                 uvMAX = 'ND'
 
+            sky_idx = self._resolve_period_index(today_entry['estadoCielo'], self._current_period_index)
+            wind_idx = self._resolve_period_index(today_entry['viento'], self._current_period_index)
+            rain_idx = self._resolve_period_index(today_entry['probPrecipitacion'], self._current_period_index)
+
             today_data = [
-                raw_forecast['prediccion']['dia'][self._current_day_index]
-                ['estadoCielo'][self._current_period_index]['value'],
-                self._get_weekday_label(
-                    raw_forecast['prediccion']['dia'][self._current_day_index]["fecha"],
-                    'today'),
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['temperatura']['minima']) + "°",
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['temperatura']['maxima']) + "°",
-                self._get_wind_direction_label(
-                    raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['viento'][self._current_period_index]['direccion']),
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['viento'][self._current_period_index]['velocidad']) + " km/h",
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['probPrecipitacion'][self._current_period_index]['value']) + "%",
-                raw_forecast['prediccion']['dia'][self._current_day_index]
-                ['estadoCielo'][self._current_period_index]['descripcion'],
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['sensTermica']['minima']) + "°/"
-                + str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                      ['sensTermica']['maxima']) + "°",
+                today_entry['estadoCielo'][sky_idx]['value'],
+                self._get_weekday_label(today_entry["fecha"], 'today'),
+                str(today_entry['temperatura']['minima']) + "°",
+                str(today_entry['temperatura']['maxima']) + "°",
+                self._get_wind_direction_label(today_entry['viento'][wind_idx]['direccion']),
+                str(today_entry['viento'][wind_idx]['velocidad']) + " km/h",
+                str(today_entry['probPrecipitacion'][rain_idx]['value']) + "%",
+                today_entry['estadoCielo'][sky_idx]['descripcion'],
+                str(today_entry['sensTermica']['minima']) + "°/"
+                + str(today_entry['sensTermica']['maxima']) + "°",
                 uvMAX,
-                str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                    ['humedadRelativa']['minima']) + "%/"
-                + str(raw_forecast['prediccion']['dia'][self._current_day_index]
-                      ['humedadRelativa']['maxima']) + "%"
+                str(today_entry['humedadRelativa']['minima']) + "%/"
+                + str(today_entry['humedadRelativa']['maxima']) + "%"
             ]
             self._populate_today_list(today_data)
 
@@ -152,24 +149,20 @@ class _AemetForecastManager():
             # [[icon, day label, min. temp., max. temp., wind direction, wind speed,
             #   chance of precipitation],...]
             for i in range(1, 6):
-                temp_data = [
-                    raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                    ['estadoCielo'][0]['value'],
-                    self._get_weekday_label(
-                        raw_forecast['prediccion']['dia'][self._current_day_index + i]["fecha"],
-                        'day'),
-                    str(raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                        ['temperatura']['minima']) + "°",
-                    str(raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                        ['temperatura']['maxima']) + "°",
-                    self._get_wind_direction_label(
-                        raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                        ['viento'][0]['direccion']),
-                    raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                    ['viento'][0]['velocidad'],
-                    str(raw_forecast['prediccion']['dia'][self._current_day_index + i]
-                        ['probPrecipitacion'][0]['value']) + "%"
-                ]
+                day_index = self._current_day_index + i
+                if day_index < len(days):
+                    entry = days[day_index]
+                    temp_data = [
+                        entry['estadoCielo'][0]['value'],
+                        self._get_weekday_label(entry["fecha"], 'day'),
+                        str(entry['temperatura']['minima']) + "°",
+                        str(entry['temperatura']['maxima']) + "°",
+                        self._get_wind_direction_label(entry['viento'][0]['direccion']),
+                        entry['viento'][0]['velocidad'],
+                        str(entry['probPrecipitacion'][0]['value']) + "%"
+                    ]
+                else:
+                    temp_data = ["11", "-", "-", "-", "", "", "-"]
                 day_data.append(temp_data)
             self._populate_days_list(day_data)
 
@@ -340,6 +333,18 @@ class _AemetForecastManager():
             for objectName, value in zip(objectNames, values[i]):
                 temp_hour.append([objectName, value])
             self.hours.append(temp_hour)
+
+    @staticmethod
+    def _resolve_period_index(entries, desired_index):
+        # AEMET only supplies 6-hour sub-periods (indices 3..6) for day 0
+        # and day 1; day 2..3 only have 00-24 / 00-12 / 12-24 (indices 0..2),
+        # and day 4..6 only have 00-24 (index 0). Fall back gracefully when
+        # displaying a stale cached forecast after a multi-day outage.
+        if desired_index < len(entries):
+            return desired_index
+        if len(entries) >= 3:
+            return 1 if desired_index in (3, 4) else 2
+        return 0
 
     def _get_period_index(self):
         # Determine the correcponding period index based on the current
